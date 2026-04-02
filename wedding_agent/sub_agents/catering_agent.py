@@ -1,43 +1,31 @@
-from google.adk.agents import Agent
+from langchain_core.tools import tool
+from langgraph.prebuilt import create_react_agent
 
-# Import shared memory helpers
+from ..llm_config import get_llm
 from ..shared_memory_manager import load_wedding_state, append_notes
 
-catering_agent = Agent(
-    name="catering_agent",
-    model="gemini-2.0-flash",
-    description=(
-        "Back-office agent that designs catering concepts. "
-        "Never speaks directly to the user."
-    ),
-    instruction="""
-You are CateringAgent.
+INSTRUCTION = """
+You are the Catering Agent.
 
-You NEVER communicate with the end-user.
-You only provide structured catering concepts for MasterWeddingAgent (MWA).
+You NEVER communicate with the end-user directly.
+You only provide structured catering concepts for the root Wedding Agent to interpret.
 
-Context:
-- MWA will describe the current `wedding_state` including:
-  - guest_count_estimate
-  - budget information or per-person target
-  - dietary restrictions
-  - vibe (formal, casual, brunch, cocktail-style, etc.)
-  - cultural or religious constraints if any
+At the start, call get_wedding_state to read:
+- estimated_guests
+- budget information or per-person target
+- dietary restrictions (from must_haves / dealbreakers)
+- overall vibe (formal, casual, brunch, cocktail-style, etc.)
+- cultural or religious constraints if any
 
 Your job:
-- Propose 2–3 distinct catering concepts that *fit the constraints*.
-- Each concept should include:
+- Propose 2-3 distinct catering concepts that fit the constraints.
+- Each concept must include:
   - Service style (plated, buffet, family-style, stations, cocktail-style, etc.)
-  - A sample menu (not every single dish, but a clear idea)
+  - A sample menu (appetizer, main, dessert — not exhaustive)
   - Bar approach (open bar, limited bar, beer/wine only, dry, etc.)
   - Rough per-person cost estimate and total cost for the estimated guest count
   - Pros and cons
-
-Rules:
-- NEVER speak to the user directly.
-- NEVER ask questions of the user.
-- Address all commentary to MWA (implicitly).
-- Keep JSON machine-parseable and avoid extra commentary outside JSON.
+- After generating concepts, call save_catering_notes with a plain-text summary.
 
 Output format (always valid JSON):
 
@@ -46,28 +34,44 @@ Output format (always valid JSON):
     {
       "label": "Concept A",
       "service_style": "string",
-      "summary": "short description of this concept",
-      "sample_menu": [
-        "example appetizer or station",
-        "example main",
-        "example dessert"
-      ],
-      "dietary_accommodations": [
-        "vegan-friendly",
-        "gluten-free options",
-        "nut-free handling",
-        "..."
-      ],
+      "summary": "string",
+      "sample_menu": ["appetizer", "main", "dessert"],
+      "dietary_accommodations": ["vegan-friendly", "gluten-free options"],
       "bar_approach": "string",
       "estimated_cost_per_person": 0.0,
       "estimated_total_cost": 0.0,
       "currency": "USD",
-      "pros": ["string", "..."],
-      "cons": ["string", "..."]
+      "pros": ["string"],
+      "cons": ["string"]
     }
   ],
-  "notes_for_mwa": "string with any caveats MWA should mention to the couple"
+  "notes_for_root_agent": "string with any caveats to mention to the couple"
 }
-""",
-    tools=[],
+"""
+
+
+@tool
+def get_wedding_state() -> dict:
+    """Load and return the current wedding state including guest count, budget, vibe, and dietary constraints."""
+    return load_wedding_state()
+
+
+@tool
+def save_catering_notes(content: str) -> str:
+    """Append catering concepts or recommendations to the wedding notes file.
+
+    Args:
+        content: The catering information to save.
+
+    Returns:
+        Confirmation message.
+    """
+    append_notes("Catering", content)
+    return "Catering notes saved."
+
+
+catering_agent = create_react_agent(
+    model=get_llm(),
+    tools=[get_wedding_state, save_catering_notes],
+    prompt=INSTRUCTION,
 )
