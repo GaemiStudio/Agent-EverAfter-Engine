@@ -1,11 +1,9 @@
 # agents/intake_agent/agent.py
 
-#import asyncio
 import json
 
 from google.adk.agents import Agent
 from google.adk.runners import InMemoryRunner
-from google.adk.sessions import InMemorySessionService
 from google.genai import types
 
 from ..shared_memory_manager import (
@@ -58,28 +56,21 @@ Rules:
 - Make sure it is valid JSON: double quotes, commas, etc.
 """
 
-# ADK Agent definition
+# ADK Agent definition — used both as a sub-agent by the root agent
+# and directly via run_intake_and_save() for standalone use.
 intake_agent = Agent(
     name="intake_agent",
-    model="gemini-2.5-flash",  # or "gemini-2.5-flash-lite" etc.
+    model="gemini-2.5-flash",
     description="Collects and structures core wedding details.",
     instruction=INSTRUCTION,
 )
 
-# Simple in-memory runner for local use
-_session_service = InMemorySessionService()
 _runner = InMemoryRunner(agent=intake_agent, app_name=APP_NAME)
-
-
-
-
-# Create the session at import time (fine for a simple local script)
-#asyncio.run(_ensure_session())
 
 
 def run_intake_and_save(couple_answers: str) -> dict:
     """
-    High-level helper:
+    Standalone helper (for scripts / testing):
 
     1. Send the couple's raw answers to the intake_agent.
     2. Parse the JSON response into a Python dict.
@@ -87,8 +78,6 @@ def run_intake_and_save(couple_answers: str) -> dict:
     4. Append a human summary to wedding_notes.txt.
     5. Return the state dict.
     """
-
-    # Prepare the user's message in ADK format
     user_message = types.Content(
         role="user",
         parts=[types.Part(text=couple_answers)],
@@ -96,13 +85,11 @@ def run_intake_and_save(couple_answers: str) -> dict:
 
     final_text = ""
 
-    # Synchronous wrapper over runner.run() so you can call this from normal code.
     for event in _runner.run(
         user_id=USER_ID,
         session_id=SESSION_ID,
         new_message=user_message,
     ):
-        # We only care about final text content coming back from the agent.
         if (
             event.content
             and event.content.parts
@@ -113,20 +100,14 @@ def run_intake_and_save(couple_answers: str) -> dict:
     if not final_text:
         raise RuntimeError("IntakeAgent did not return any text response.")
 
-    # Now parse the JSON
     try:
         state = json.loads(final_text)
     except json.JSONDecodeError as e:
-        # Helpful error if Gemini sneaks in extra text
         raise ValueError(
             f"IntakeAgent produced invalid JSON: {e}\n\nRaw output:\n{final_text}"
         )
 
-    # Persist core state
     save_wedding_state(state)
-
-    # Append a human-readable summary to the notes file
-    summary = build_intake_summary(state)
-    append_notes("Intake Summary", summary)
+    append_notes("Intake Summary", build_intake_summary(state))
 
     return state

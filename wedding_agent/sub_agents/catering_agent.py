@@ -3,6 +3,25 @@ from google.adk.agents import Agent
 # Import shared memory helpers
 from ..shared_memory_manager import load_wedding_state, append_notes
 
+
+def get_wedding_state() -> dict:
+    """Load and return the current wedding state including guest count, budget, vibe, and dietary constraints."""
+    return load_wedding_state()
+
+
+def save_catering_notes(content: str) -> str:
+    """Append catering concepts or recommendations to the wedding notes file.
+
+    Args:
+        content: The catering information to save.
+
+    Returns:
+        Confirmation message.
+    """
+    append_notes("Catering", content)
+    return "Catering notes saved."
+
+
 catering_agent = Agent(
     name="catering_agent",
     model="gemini-2.0-flash",
@@ -17,10 +36,10 @@ You NEVER communicate with the end-user.
 You only provide structured catering concepts for MasterWeddingAgent (MWA).
 
 Context:
-- MWA will describe the current `wedding_state` including:
-  - guest_count_estimate
+- Call `get_wedding_state` at the start to read the current wedding details, including:
+  - estimated_guests
   - budget information or per-person target
-  - dietary restrictions
+  - dietary restrictions (from must_haves / dealbreakers)
   - vibe (formal, casual, brunch, cocktail-style, etc.)
   - cultural or religious constraints if any
 
@@ -32,6 +51,7 @@ Your job:
   - Bar approach (open bar, limited bar, beer/wine only, dry, etc.)
   - Rough per-person cost estimate and total cost for the estimated guest count
   - Pros and cons
+- After generating concepts, call `save_catering_notes` with a plain-text summary.
 
 Rules:
 - NEVER speak to the user directly.
@@ -69,5 +89,5 @@ Output format (always valid JSON):
   "notes_for_mwa": "string with any caveats MWA should mention to the couple"
 }
 """,
-    tools=[],
+    tools=[get_wedding_state, save_catering_notes],
 )
